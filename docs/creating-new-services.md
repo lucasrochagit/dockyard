@@ -87,10 +87,11 @@ networks:
 6. **Testar a partir de outro container na `shared_net`**, que é como o n8n vai usar, com o cliente da própria imagem:
    `docker run --rm --network shared_net <imagem-cliente> <cli> -h <servico> ...` (por exemplo `redis-cli -h redis`, `psql -h postgres`, `mariadb -h mariadb`). Teste escrita e leitura, não só conexão TCP, e teste a **autenticação** (conexão aberta não prova que o login funciona).
 7. **Testar do host** (`localhost:<porta>`), como o usuário fará em ferramentas gráficas.
-8. **Medir sob uso real:** `docker stats --no-stream <container>` em repouso e **depois de carga representativa** (criar índice/tabela, inserir dados, gerar tráfego). Ajuste `mem_limit` se passar de ~60%. Confira também `docker inspect <container> --format '{{.State.OOMKilled}}'`.
-9. **Limpar** os dados de teste (tabelas, índices, buckets) e as redes/containers auxiliares que você criou.
-10. **Documentar** (próxima seção).
-11. **Relatar ao usuário** o que foi criado, os ajustes feitos em relação ao pedido (e por quê) e **o que não foi testado**.
+8. **Testar o desligamento:** `docker stop <container>` deve terminar em poucos segundos com código 0 (ou 143 em serviços Java). Código 137 com `OOMKilled=false` significa que o processo ignorou o SIGTERM.
+9. **Medir sob uso real:** `docker stats --no-stream <container>` em repouso e **depois de carga representativa** (criar índice/tabela, inserir dados, gerar tráfego). Ajuste `mem_limit` se passar de ~60%. Confira também `docker inspect <container> --format '{{.State.OOMKilled}}'`.
+10. **Limpar** os dados de teste (tabelas, índices, buckets) e as redes/containers auxiliares que você criou.
+11. **Documentar** (próxima seção).
+12. **Relatar ao usuário** o que foi criado, os ajustes feitos em relação ao pedido (e por quê) e **o que não foi testado**.
 
 ## Armadilhas já encontradas
 
@@ -101,6 +102,9 @@ networks:
 | Primeira inicialização interrompida | MySQL parado (Docker Desktop fechado) enquanto criava o datadir; depois, loop com `data files are corrupt` | Ler o início do log (`docker logs <container> \| head`); sem dados a perder, `docker compose down -v` |
 | Credencial abaixo do mínimo da imagem | MinIO em loop de reinício (`MINIO_ROOT_PASSWORD` precisa de ≥ 8 caracteres) | Ler os logs (`docker logs`) quando o container reinicia; ajustar e avisar o usuário que difere do pedido |
 | Requisito de kernel na VM do Docker Desktop | Elasticsearch exige `vm.max_map_count >= 262144`; `sysctls:` no compose é recusado (`not in a separate kernel namespace`) e o valor reseta a cada reinício | Serviço auxiliar `sysctl-fix` (veja `elasticsearch/`) |
+| Mesmo requisito de kernel, mas o serviço permite contornar | OpenSearch também exige `vm.max_map_count`, mas só quando usa mmap | `node.store.allow_mmap=false` dispensa o `sysctl-fix` privilegiado (veja `opensearch/`); prefira isso quando existir |
+| Porta padrão já usada por outro serviço do repositório | OpenSearch e Elasticsearch usam 9200; MySQL e MariaDB usam 3306 | Publicar no host a próxima porta livre (`"9201:9200"`, `"3307:3306"`); na rede continua a porta interna |
+| Processo principal não repassa o SIGTERM | `runner` do MongoDB Atlas Local ignorava o stop; o Docker matava com SIGKILL (137) e o próximo start era "unclean" | Medir `docker stop` (tempo e código de saída) na validação; se travar, `entrypoint` em `sh` que repassa o sinal (veja `mongodb/`) + `stop_grace_period` |
 | Replica set anunciando o hostname do container | MongoDB Atlas Local registra `mongodb:27017`, que não resolve no host | Documentar `directConnection=true`; não mudar o `hostname` |
 | Variáveis só valem no primeiro boot | `POSTGRES_*`, `MARIADB_*`, `RABBITMQ_DEFAULT_*` não mudam com o volume já criado | Avisar; `docker compose down -v` apaga os dados |
 | Segurança padrão bloqueia o uso em rede | RabbitMQ recusa `guest` fora de `localhost` | `loopback_users.guest = false` no `rabbitmq.conf` |

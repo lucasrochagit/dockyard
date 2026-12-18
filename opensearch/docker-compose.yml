@@ -1,0 +1,55 @@
+services:
+  opensearch:
+    image: opensearchproject/opensearch:3.10.1
+    container_name: opensearch-local
+    hostname: opensearch
+
+    ports:
+      # 9201 no host porque a 9200 ja e do Elasticsearch. Na shared_net continua opensearch:9200.
+      - "9201:9200"
+
+    environment:
+      # Cluster de 1 no so
+      discovery.type: single-node
+
+      # Sem autenticacao nem TLS (uso local). Sem o plugin de seguranca a imagem tambem
+      # nao exige OPENSEARCH_INITIAL_ADMIN_PASSWORD nem instala os certificados demo.
+      DISABLE_SECURITY_PLUGIN: "true"
+      DISABLE_INSTALL_DEMO_CONFIG: "true"
+
+      # O Performance Analyzer roda numa segunda JVM (~200 MB) e nao serve para teste local.
+      DISABLE_PERFORMANCE_ANALYZER_AGENT_CLI: "true"
+
+      # Sem mmap nos arquivos de indice: o OpenSearch deixa de exigir vm.max_map_count >= 262144
+      # e nao precisa do container privilegiado sysctl-fix (como o Elasticsearch precisa).
+      # Custo: leitura de indice um pouco mais lenta, irrelevante para volume de teste.
+      node.store.allow_mmap: "false"
+
+      # Heap fixo e pequeno (Xms = Xmx evita realocacao do heap em runtime)
+      OPENSEARCH_JAVA_OPTS: -Xms512m -Xmx512m
+
+    # Heap de 512 MB + memoria fora do heap (Lucene, buffers, metaspace).
+    mem_limit: 1.5g
+    cpus: 1.0
+
+    volumes:
+      - opensearch_data:/usr/share/opensearch/data
+
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:9200/_cluster/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+    restart: unless-stopped
+
+    networks:
+      - shared_net
+
+volumes:
+  opensearch_data:
+
+networks:
+  shared_net:
+    external: true

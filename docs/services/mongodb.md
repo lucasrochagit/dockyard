@@ -23,6 +23,11 @@ ao mesmo tempo, servir de banco local para uso geral. A imagem `mongodb-atlas-lo
 
 No MongoDB Compass, cole a segunda string no campo de URI.
 
+- Sem usuário/senha a conexão até abre, mas `listDatabases` falha (`requires authentication`) e a lista de bancos fica vazia.
+- A partir do Compass 1.53.1 os bancos `admin`, `config` e `local` (e collections `system.*`) ficam **ocultos por padrão**.
+  Para vê-los, ative a exibição de namespaces ocultos em Settings → General.
+- `__mdb_internal_search` é interno do Atlas Search: não mexa nele.
+
 **Sempre inclua `directConnection=true`.** O único membro do replica set está registrado como `mongodb:27017`
 (o hostname do container). Esse nome só resolve dentro da rede Docker; do seu computador ele não existe. Sem a
 flag, o driver tenta descobrir o replica set e roteia para esse nome, e clientes como o Compass podem travar em
@@ -51,6 +56,13 @@ O `healthcheck` já vem embutido na imagem (cobre `mongod` + `mongot`); um servi
 - **Não interrompa a primeira subida.** Se o container for parado antes de o replica set ser iniciado, as subidas seguintes não o iniciam:
   o log mostra `Collection [local.oplog.rs] not found` repetidamente e, após ~2 min, `panic: error checking mongod ... ReplicaSetNoPrimary ... RSGhost`
   (o container sai com código 2). Correção (apaga os dados): `docker compose down -v` e `docker compose up -d`.
+- **Desligamento limpo depende do `entrypoint` do compose.** O processo principal da imagem (`runner`) recebe o SIGTERM do
+  `docker stop` (ou do botão Stop), mas não repassa ao `mongod` nem ao `mongot` e fica esperando indefinidamente; o Docker então
+  matava tudo com SIGKILL (`Exited (137)`, e `Detected unclean shutdown` no start seguinte), mesmo com 120 s de espera.
+  O compose substitui o `entrypoint` por um pequeno script `sh` que roda o `runner` como filho e, ao receber SIGTERM/SIGINT,
+  encerra o `mongot` e depois o `mongod` (cada um com SIGTERM) e sai com o código do `runner`. Com isso o Stop leva ~6 s e sai com
+  código 0. `stop_grace_period: 60s` dá margem antes do SIGKILL. Se uma versão nova da imagem mudar o comando `runner server`, o
+  script precisa acompanhar.
 - **Consumo alto comparado aos outros serviços.** Mínimo oficial: 2 GB de RAM e 2 CPUs livres. Parado, o container usa
   ~380 MB, e sobe para ~660 MB com um índice de Search criado. Com limite menor que 2 GB o `mongot` tende a ser morto por OOM
   quando há índices reais.
@@ -71,4 +83,6 @@ O `healthcheck` já vem embutido na imagem (cobre `mongod` + `mongot`); um servi
 - Windows 11 (26/11/2026), após recriar os volumes: replica set `PRIMARY`; 1000 documentos inseridos e lidos; índice de Search `READY`
   e consulta `$search` retornando os 500 documentos esperados; banco de teste removido. Login pelo host (`host.docker.internal:27017`).
   Memória: ~656 MB parado, ~810 MB após criar o índice de Search (40% do limite).
+- Desligamento (27/11/2026): antes do script, `docker stop -t 120` terminava em SIGKILL (137); depois, `docker stop` leva ~6 s,
+  sai com código 0 e o start seguinte registra `"Startup from clean shutdown?": true`, com os dados intactos.
 - **Não exercitado:** `$vectorSearch` e o node MongoDB do n8n.

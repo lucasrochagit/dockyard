@@ -16,6 +16,7 @@ usando RabbitMQ, MongoDB, Postgres, LocalStack etc.).
 | [RabbitMQ](docs/services/rabbitmq.md) | `rabbitmq:4.1-management` | `rabbitmq` | 5672 (AMQP), 15672 (UI) | `guest` / `guest` | 512 MB / 1.0 |
 | [MongoDB + Atlas Search](docs/services/mongodb.md) | `mongodb/mongodb-atlas-local` | `mongodb` | 27017 | `admin` / `admin` | 2 GB / 2.0 |
 | [Elasticsearch](docs/services/elasticsearch.md) | `docker.elastic.co/elasticsearch/elasticsearch:9.5.2` | `elasticsearch` | 9200 | nenhuma | 1.5 GB / 1.0 |
+| [OpenSearch](docs/services/opensearch.md) | `opensearchproject/opensearch:3.10.1` | `opensearch` | 9201 (→ 9200 no container) | nenhuma | 1.5 GB / 1.0 |
 | [PostgreSQL](docs/services/postgres.md) | `postgres:17-alpine` | `postgres` | 5432 | `postgres` / `postgres` | 512 MB / 1.0 |
 | [MariaDB](docs/services/mariadb.md) | `mariadb:11.8` | `mariadb` | 3306 | `root`/`root` e `app`/`app` (banco `app`) | 512 MB / 1.0 |
 | [MySQL](docs/services/mysql.md) | `mysql:8.4` | `mysql` | 3307 (→ 3306 no container) | `root`/`root` e `app`/`app` (banco `app`) | 512 MB / 1.0 |
@@ -38,6 +39,9 @@ cd ../n8n && docker compose up -d
 
 Dentro da rede, um serviço acessa o outro **pelo nome do host da tabela acima** (ex.: `rabbitmq:5672`),
 nunca por `localhost`. Do seu computador, use `localhost:<porta>`.
+
+Prefere ligar e desligar pelo Docker Desktop? Crie os containers uma vez, parados, com `docker compose create`
+(passo a passo em [docs/getting-started.md](docs/getting-started.md#deixar-os-containers-prontos-e-ligardesligar-pelo-docker-desktop)).
 
 Não é necessário subir tudo: suba só o que for usar. Detalhes de pré-requisitos, consumo de memória
 com vários serviços ao mesmo tempo, conflitos de porta e solução de problemas em

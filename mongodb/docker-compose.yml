@@ -12,6 +12,48 @@ services:
     ports:
       - "27017:27017"
 
+    # Desligamento limpo. O processo principal da imagem (runner) recebe o SIGTERM do
+    # `docker stop` / botao Stop, mas NAO repassa ao mongod nem ao mongot: fica esperando
+    # para sempre e o Docker acaba matando tudo com SIGKILL (exit 137, "unclean shutdown"
+    # no proximo start). Este wrapper roda o runner como filho e, ao receber SIGTERM/SIGINT,
+    # avisa o runner e encerra mongot e depois mongod, cada um de forma limpa.
+    # ($$ = $ literal para o Compose nao tentar interpolar.)
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        /usr/local/bin/runner server &
+        RUNNER=$$!
+        stopping=
+        # PIDs cuja linha de comando casa com o padrao ($$1). Padroes ancorados no
+        # inicio, para nunca casar com este proprio script (/bin/sh -c ...).
+        find_pids() {
+          for p in /proc/[0-9]*; do
+            c=$$(tr '\0' ' ' < "$$p/cmdline" 2>/dev/null)
+            case "$$c" in $$1) echo "$${p#/proc/}" ;; esac
+          done
+        }
+        stop_procs() {
+          pids=$$(find_pids "$$1")
+          [ -n "$$pids" ] && kill -TERM $$pids 2>/dev/null
+          i=0
+          while [ -n "$$(find_pids "$$1")" ] && [ $$i -lt 45 ]; do i=$$((i + 1)); sleep 1; done
+        }
+        graceful_stop() {
+          stopping=1
+          echo "dockyard: desligando mongot e mongod de forma limpa..." >&2
+          kill -TERM "$$RUNNER" 2>/dev/null
+          stop_procs '/opt/mongot/*'
+          stop_procs 'mongod *'
+        }
+        trap graceful_stop TERM INT
+        wait "$$RUNNER"; rc=$$?
+        if [ -n "$$stopping" ]; then wait "$$RUNNER"; rc=$$?; fi
+        exit $$rc
+    # mongod leva ~20 s para desligar (fecha o replica set e grava os checkpoints).
+    # 60 s de margem antes do SIGKILL; o padrao do Docker (10 s) nao basta.
+    stop_grace_period: 60s
+
     # Minimo oficial para uma instancia local do Atlas (mongod + mongot): 2GB RAM / 2 CPUs.
     # Abaixo disso o mongot (processo de busca, roda em JVM) tende a sofrer OOM kill
     # assim que voce cria indices de Search reais (o idle sozinho ja consome ~650MB).
